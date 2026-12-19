@@ -65,8 +65,11 @@ def test_buttons(p):
             event(t+3054, 1-i%2, i%2)
             event(t+3250, 0, 0)
             event(t+3700, 0, 0)
-            assert (m.info, m.focus, m.plot, m.compare, m.rotation, m.scan_id) == (mode, 0, False, False, (i+1)%4, 0)
+            assert (m.info, m.focus, m.plot, m.compare, m.rotation, m.scan_id) == (mode, None, False, False, (i+1)%4, 0)
     m.info = 0
+    for _ in range(3):
+        m.sample([0,0,300,0,0,0,0,0])
+    m.configure({"focus":0})
     event(61000,1,0); event(61050,0,0); event(61500,0,0)
     assert m.focus == 1
     event(62000,0,1); event(62050,0,0); event(62100,0,1); event(62160,0,0)
@@ -107,7 +110,53 @@ def test_buttons(p):
     assert m.scan_id == 4 and m.rotation == 2
     print('PASS: short through 2999 ms, hold at 3000 ms, no repeat, LED x2, redetect 04, info and single keys')
 
+def test_focus(p):
+    def reject(m, values):
+        state = m.state()
+        try:
+            m.configure(values)
+        except ValueError:
+            assert m.state() == state
+        else:
+            raise AssertionError('invalid focus accepted')
+    m = p.Monitor()
+    m.event(1,'tap')
+    assert m.focus is None
+    reject(m, {'focus':0})
+    for n in range(1, 9):
+        m.reset_channels()
+        for _ in range(3):
+            m.sample([0]*(n-1) + [300] + [0]*(8-n))
+        m.sample([0]*8)
+        assert m.focus==n-1 and m.count==n
+        for plot in (False,True):
+            m.plot = plot
+            for i in range(n):
+                m.event(1,'tap')
+                assert m.focus == i and m.mv[i]==0
+        reject(m, {'limit':42,'focus':n})
+        reject(m, {'focus':-1})
+        reject(m, {'focus':0,'rescan':1})
+        m.configure({'focus':0})
+        assert m.focus==0
+    m.sample([None,0,None,5,None,None,None,None])
+    assert m.focus==1
+    m.event(1,'tap')
+    assert m.focus==3
+    reject(m, {'focus':2})
+    m.event(1,'tap')
+    assert m.focus==1
+    m.sample([None]*8)
+    m.event(1,'tap')
+    assert m.focus is None and m.status=='NA'
+    m.sample([None]*7+[0])
+    assert m.focus==7
+    m.configure({'rescan':1})
+    assert m.focus is None and m.count==0
+    print('PASS: focus cycles over 1..8 valid pads, skips N/A, retains zero and rejects invalid web selections')
+
 test_buttons(SimpleNamespace(**ns))
+test_focus(SimpleNamespace(**ns))
 m=ns['Monitor']()
 for i in range(3):
     m.sample([0,0,120,0,0,0,0,0])

@@ -4,6 +4,10 @@ Original application firmware for the PerfuBand R4 eight-channel ESP32-S3 bench 
 
 本仓库提供 PerfuBand R4 八通道读出器的 v0.2 应用固件。板上需已有兼容的 MicroPython 1.25 运行环境。本仓库不包含整片闪存镜像、设备标识、个人测量数据或热点密码。估算压力和演示阈值不能作为诊疗依据。
 
+Tap SW1 to cycle through active pads with readings. Zero is valid. N/A is skipped in both display modes and cannot be selected on the local page. With no valid pad, the reader shows the connection guide.
+
+单击 SW1 只在有读数的有效通道中循环。松开后读数为零的通道仍可选。条形图、折线图和本地管理页都会跳过 N/A。没有可用通道时显示连接指引。
+
 ## Files / 文件
 
 | File | Role |

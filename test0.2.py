@@ -2,7 +2,7 @@
 
 用 mpy-cross 编译为 perfuband.mpy，配合 main.py 开机运行，避免板上编译占用无线堆。
 3.3 V -- FSR402 Short -- ADC -- 6.8 kΩ -- GND。按口序从近端到远端编号。
-SW1 单击换通道，双击换单位，长按换图。SW2 单击换灯效，双击换来源，
+SW1 单击切换有效通道，双击换单位，长按换图。SW2 单击换灯效，双击换来源，
 长按查看本机热点，单击 SW2 切换蓝牙，SW1 退出。双键短按旋转 90°，同按 3 秒重新识别。
 分钟均值独立保存在板载闪存。
 """
@@ -172,7 +172,6 @@ class Keys:
 
 class Monitor:
     def __init__(self):
-        self.focus = 0
         self.pressure = True
         self.plot = self.compare = self.overall = False
         self.limit = LIMIT_KPA
@@ -185,6 +184,7 @@ class Monitor:
         self.reset_channels()
 
     def reset_channels(self):
+        self.focus = None
         self.count = 0
         self.hits = bytearray(CHANNELS)
         self.mv = [None] * CHANNELS
@@ -225,7 +225,19 @@ class Monitor:
             self.p[i] = pressure10(self.mv[i])
         if not previous and self.count:
             self.focus = self.count - 1
+        elif self.focus is None or self.mv[self.focus] is None:
+            self.next_focus()
         self.update_light()
+
+    def next_focus(self):
+        # 已识别且有读数的通道可选。零电压仍有效，全部缺失时不保留焦点。
+        start = 0 if self.focus is None else self.focus + 1
+        for offset in range(self.count):
+            i = (start + offset) % self.count
+            if self.mv[i] is not None:
+                self.focus = i
+                return
+        self.focus = None
 
     def push_history(self):
         for i, v in enumerate(self.mv):
@@ -242,7 +254,7 @@ class Monitor:
             return
         if key == 1:
             if action == "tap":
-                self.focus = (self.focus + 1) % CHANNELS
+                self.next_focus()
             elif action == "double":
                 self.pressure = not self.pressure
             else:
@@ -257,7 +269,7 @@ class Monitor:
 
     def update_light(self):
         # 灯光始终使用压强，切换显示单位不会改变阈值或颜色。
-        value = self.p[self.focus]
+        value = self.p[self.focus] if self.focus is not None else None
         if self.overall:
             good = [v for v in self.p if v is not None]
             value = None
@@ -284,7 +296,7 @@ class Monitor:
         for k, v in patch.items():
             if type(v) is not int:
                 raise ValueError
-            if k == "focus" and 0 <= v < CHANNELS:
+            if k == "focus" and "rescan" not in patch and 0 <= v < self.count and self.mv[v] is not None:
                 continue
             if k == "limit" and 1 <= v <= 150:
                 continue
@@ -474,7 +486,7 @@ class OLED:
             else:
                 fb.text("Wi-Fi offline", 4, 27, 1)
             fb.text("1 Exit  2 BLE", 1, 53, 1)
-        elif not m.count:
+        elif m.focus is None:
             self.guide()
         else:
             self.header(m)
@@ -516,7 +528,7 @@ class OLED:
         if m.info:
             self.portrait_info(m)
             return
-        if not m.count:
+        if m.focus is None:
             f.text("CONNECT", 4, 1, 0)
             self.connector()
             f.text("1 Plug", 0, 69, 1)
@@ -957,8 +969,8 @@ def report(m, raw, oled, errors):
     # 尚未确认接入的通道也输出原始分压，便于区分低信号、断线和读取失败。
     log("ADC", "raw_mV", raw, "active=%d/8" % m.count,
         "est_kPa", " ".join(reading(v, True) for v in m.p))
-    log("STATE", CHANNEL_ID[m.focus], "kPa" if m.pressure else "mV",
-        "ble-info" if m.info == 2 else "wifi-info" if m.info else "guide" if not m.count else ("trace" if m.plot else "bars"),
+    log("STATE", CHANNEL_ID[m.focus] if m.focus is not None else "--", "kPa" if m.pressure else "mV",
+        "ble-info" if m.info == 2 else "wifi-info" if m.info else "guide" if m.focus is None else ("trace" if m.plot else "bars"),
         "CMP" if m.compare else "MAP",
         ("MAX" if m.compare else "AVG") if m.overall else "FOC",
         "limit=%dkPa" % m.limit, "RGB", m.rgb, m.status, "AP=on" if m.wifi else "AP=off")
@@ -1136,7 +1148,7 @@ header .wrap{height:56px}.brand{font-size:19px;gap:5px}.brand svg{width:27px}.pa
 <div class="row intro"><h1>实时监测</h1><span>FSR402　/　8 通道</span></div>
 <div class="grid">
 <section class="hero panel">
-<div class="row"><h2><span id="focus" class="badge">01</span>焦点通道</h2><div id="pressure" class="segments" aria-label="屏幕单位"></div></div>
+<div class="row"><h2><span id="focus" class="badge">—</span>焦点通道</h2><div id="pressure" class="segments" aria-label="屏幕单位"></div></div>
 <div class="measure"><span id="number">—</span><span id="unit">kPa</span><span id="other"></span></div>
 <div class="scope"><canvas id="wave" aria-label="焦点通道最近三十秒读数"></canvas><span id="empty">等待设备数据</span></div>
 <div class="row legend"><b id="desc">估算压强</b><span id="threshold"></span><span>最近 30 秒</span></div>
@@ -1144,7 +1156,7 @@ header .wrap{height:56px}.brand{font-size:19px;gap:5px}.brand svg{width:27px}.pa
 <section class="panel">
 <div class="row"><h2>传感器阵列</h2><span id="count">— / 8</span></div>
 <div id="channels"></div>
-<div class="row"><span class="muted">点选通道切换焦点</span><button id="scan" class="text">重新识别</button></div>
+<div class="row"><span class="muted">点选有效通道切换焦点</span><button id="scan" class="text">重新识别</button></div>
 </section></div>
 <section class="panel controls">
 <div class="row"><h2>设备控制</h2><div id="led"><span id="light" class="light"></span><span id="ledText">等待灯光状态</span></div></div>
@@ -1157,7 +1169,7 @@ header .wrap{height:56px}.brand{font-size:19px;gap:5px}.brand svg{width:27px}.pa
 <div class="info muted"><span id="policy"></span> <span id="notice" role="status"></span></div>
 </section>
 <footer><details><summary>按键与读数说明</summary>
-<p>双键短按松开，屏幕顺时针旋转 90°。松开所有测点，双键同按 3 秒重新识别。蓝灯闪两次后按压最远测点。两键都松开后才能再次操作。SW1 单击切换焦点，双击切换单位，长按切换图形。SW2 单击切换灯效，双击切换来源，长按查看热点。在信息页单击 SW2 切换 Wi-Fi 和蓝牙，SW1 退出。重启恢复默认设置，保留分钟记录。</p>
+<p>双键短按松开，屏幕顺时针旋转 90°。松开所有测点，双键同按 3 秒重新识别。蓝灯闪两次后按压最远测点。两键都松开后才能再次操作。SW1 单击在有效通道间循环切换焦点，双击切换单位，长按切换图形。SW2 单击切换灯效，双击切换来源，长按查看热点。在信息页单击 SW2 切换 Wi-Fi 和蓝牙，SW1 退出。重启恢复默认设置，保留分钟记录。</p>
 <p>按压最远测点，01 至该测点持续有效。缩短传感带后请重新识别，再按压新的最远测点。N/A 不参与统计。</p>
 <p>压强根据典型曲线和整片有效面积估算，达到曲线上限后以 + 标记。比较阈值用于台架演示。网页仅在当前标签页保留最近 30 秒的数据。</p>
 </details></footer>
@@ -1172,7 +1184,7 @@ for(const [key,names] of Object.entries(toggle)){
     const b=document.createElement('button');b.textContent=name;b.onclick=()=>send({[key]:i});el(key).append(b);
   });
 }
-const channel=i=>String(i+1).padStart(2,'0');
+const channel=i=>i==null?'—':String(i+1).padStart(2,'0');
 const rows=Array.from({length:8},(_,i)=>{
   const b=document.createElement('button');b.className='channel';
   b.innerHTML='<b>'+channel(i)+'</b><small></small><span class="track"><i></i></span><strong>—</strong>';
@@ -1196,6 +1208,7 @@ function render(){
   el('threshold').innerHTML=p?'<i></i>阈值 '+s.limit+' kPa':'';
   el('count').textContent=(online?s.count:'—')+' / 8';
   rows.forEach((b,i)=>{
+    b.disabled=!online||list[i]==null;
     b.setAttribute('aria-pressed',String(i===f));b.classList.toggle('na',list[i]==null);
     b.querySelector('small').textContent='GPIO'+s.pins[i];
     b.querySelector('strong').textContent=online?fmt(list[i],p):'—';
@@ -1216,7 +1229,7 @@ function draw(){
   if(!w||!h)return;
   const d=Math.min(3,window.devicePixelRatio||1);
   canvas.width=w*d;canvas.height=h*d;ctx.scale(d,d);
-  const data=historyData.filter(r=>now-r.t<=30000).map(r=>[r.t,p?(r.p[f]==null?null:r.p[f]/10):r.mv[f]]);
+  const data=f==null?[]:historyData.filter(r=>now-r.t<=30000).map(r=>[r.t,p?(r.p[f]==null?null:r.p[f]/10):r.mv[f]]);
   const peak=Math.max(p?state.limit:0,...data.map(r=>r[1]||0));
   const max=p?Math.max(10,Math.ceil(peak*1.1/10)*10):3300;
   const left=36,right=w-6,base=h-22,high=base-10;
@@ -1244,7 +1257,7 @@ function draw(){
   }
   let last=0;
   for(const [t,v] of data){if(v==null||t-last>1400)stroke();if(v!=null)part.push([x(t),y(v)]);last=t}stroke();
-  el('empty').textContent=!online?'已断开，正在重连…':state.mv[f]==null?'请连接并按压该测点':'';
+  el('empty').textContent=!online?'已断开，正在重连…':state.mv[f]==null?'请按压已连接的最远测点':'';
 }
 let task=0, controller;
 async function request(patch){
@@ -1257,6 +1270,10 @@ async function request(patch){
   if(patch)Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json','X-PerfuBand':'1'},body:JSON.stringify(patch)});
   try{
     const res=await fetch(patch?'/api/settings':'/api/state',opts);
+    if(res.status===400 && patch && patch.focus!=null){
+      if(token===task){pending=false;return request()}
+      return;
+    }
     if(!res.ok)throw Error();
     const s=await res.json();if(token!==task)return;
     if(state && state.scan_id!==s.scan_id)historyData=[];
