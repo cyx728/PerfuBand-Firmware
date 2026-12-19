@@ -1,0 +1,5 @@
+main.py -text
+test0.2.py -text
+*.mpy binary
+*.md text eol=lf
+verify.py text eol=lf

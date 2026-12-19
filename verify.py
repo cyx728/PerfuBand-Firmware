@@ -1,0 +1,93 @@
+"""Host-only checks on original functions, with synthetic inputs. Python 3.10+."""
+from pathlib import Path
+from array import array
+import ast
+import binascii
+import hashlib
+import struct
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+for line in (ROOT/'SHA256SUMS').read_text().splitlines():
+    digest, name = line.split()
+    if hashlib.sha256((ROOT/name).read_bytes()).hexdigest() != digest:
+        raise SystemExit('Different original: '+name)
+print('Original files: SHA-256 OK')
+tree = ast.parse((ROOT/'test0.2.py').read_text(encoding='utf8'))
+# Omit MicroPython imports, device setup and the web page.
+nodes = []
+for item in tree.body:
+    if isinstance(item, ast.Assign) and item.lineno < 54:
+        nodes.append(item)
+    if isinstance(item, (ast.ClassDef,ast.FunctionDef)) and item.name in {
+            'sensor_ohms','pressure10','read_mv','Monitor','Radio','MinuteLog'}:
+        nodes.append(item)
+ns = dict(array=array, binascii=binascii, struct=struct, log=lambda *args: None)
+exec(compile(ast.Module(body=nodes, type_ignores=[]),'test0.2.py','exec'),ns)
+assert ns['ADC_PINS']==(1,2,4,5,6,7,9,8)
+assert ns['sensor_ohms'](1650)==6800
+class ADC:
+    samples = iter([123,1650000,1650000,1650000,1650000,1650000,1650000])
+    def read_uv(self):
+        return next(self.samples)
+assert ns['read_mv'](ADC())==1650
+pressure=ns['pressure10']
+assert pressure(None) is None and pressure(119)==pressure(120)==0
+assert pressure(1650)==219 and pressure(3300)==1548
+print('ADC and pressure10:',[(v,pressure(v)) for v in (0,120,206,207,1000,1650,2700,3300)])
+m=ns['Monitor']()
+for i in range(3):
+    m.sample([0,0,120,0,0,0,0,0])
+    assert m.count==(0 if i<2 else 3)
+m.sample([0]*8)
+assert m.mv==[0,0,0]+[None]*5 and m.focus==2
+m.configure({'compare':1,'focus':0})
+for value,status in [(None,'NA'),(179,'OK'),(180,'NEAR'),(199,'NEAR'),(200,'HI')]:
+    m.p[0]=value
+    m.update_light()
+    assert m.status==status
+try:
+    m.configure({'focus':3,'limit':0})
+except ValueError:
+    assert m.focus==0
+else:
+    raise AssertionError('invalid patch')
+m.configure({'rescan':1})
+assert not m.count and m.mv==[None]*8
+print('Detection, LED thresholds, settings and rescan OK')
+class Sink:
+    def gatts_write(self,handle,packet,notify):
+        self.packet=packet
+r=ns['Radio']()
+r.ble=Sink()
+r.handle=1
+r.restart=False
+r.seq=65535
+r.publish([1650,0]+[None]*6)
+assert r.seq==0 and r.ble.packet==bytes.fromhex('01 03 ff ff 72 06 00 00'+' ff ff'*6)
+print('Live:',r.ble.packet.hex(' '))
+with tempfile.TemporaryDirectory() as folder:
+    log=object.__new__(ns['MinuteLog'])
+    log.ROOT=folder
+    log.end=log.first=log.boot_first=log.elapsed=0
+    log.identity=1
+    log.clock=log.boot_tag=0
+    log.minute=1
+    log.sums=[3300,0]+[0]*6
+    log.counts=[2,1]+[0]*6
+    log.append()
+    assert log.mean(0)==1650 and log.mean(1)==0 and log.mean(2)==4095
+    assert log.header()==struct.pack('<IIIII',1,0,1,0,0)
+    frame=log.frame(0)
+    assert frame==bytes.fromhex('00 00 00 00 01 00 00 00 72 06 00'+' ff'*9)
+    print('History:',frame.hex(' '))
+    path=Path(log.path(0))
+    row=path.read_bytes()
+    path.write_bytes(row[:-1]+bytes([row[-1]^1]))
+    try:
+        log.frame(0)
+    except OSError:
+        print('Corrupt record rejected')
+    else:
+        raise AssertionError('record check')
+print('PASS (host only, no device I/O)')
