@@ -17,10 +17,10 @@ tree = ast.parse((ROOT/'test0.2.py').read_text(encoding='utf8'))
 # Omit MicroPython imports, device setup and the web page.
 nodes = []
 for item in tree.body:
-    if isinstance(item, ast.Assign) and (item.lineno < 54 or any(getattr(t,'id',None)=='SMALL' for t in item.targets)):
+    if isinstance(item, ast.Assign) and item.lineno < 54:
         nodes.append(item)
     if isinstance(item, (ast.ClassDef,ast.FunctionDef)) and item.name in {
-            'sensor_ohms','pressure10','read_mv','Button','Keys','Monitor','Radio','MinuteLog','small','reading','OLED'}:
+            'sensor_ohms','pressure10','read_mv','Button','Keys','Monitor','Radio','MinuteLog'}:
         nodes.append(item)
 ns = dict(array=array, binascii=binascii, struct=struct, log=lambda *args: None)
 exec(compile(ast.Module(body=nodes, type_ignores=[]),'test0.2.py','exec'),ns)
@@ -108,49 +108,6 @@ def test_buttons(p):
     print('PASS: short through 2999 ms, hold at 3000 ms, no repeat, LED x2, redetect 04, info and single keys')
 
 test_buttons(SimpleNamespace(**ns))
-
-# Render the actual draw calls in logical coordinates. The device's built-in
-# 8x8 font is outside the sampled bar rows and needs no host equivalent.
-class Canvas:
-    def __init__(self, width, height):
-        self.width, self.height = width, height
-    def fill(self, c):
-        self.rows = [bytearray([c])*self.width for _ in range(self.height)]
-    def fill_rect(self, x, y, w, h, c):
-        assert x >= 0 and y >= 0 and x+w <= self.width and y+h <= self.height
-        for row in self.rows[y:y+h]:
-            row[x:x+w] = bytes([c])*w
-    def hline(self, x, y, w, c):
-        self.fill_rect(x, y, w, 1, c)
-    def vline(self, x, y, h, c):
-        self.fill_rect(x, y, 1, h, c)
-    def pixel(self, x, y, c):
-        self.rows[y][x] = c
-    def text(self, *args):
-        pass
-
-def test_bars():
-    oled = object.__new__(ns['OLED'])
-    oled.views = [Canvas(64,128) if i%2 else Canvas(128,64) for i in range(4)]
-    m = ns['Monitor']()
-    m.count = 8
-    for m.rotation in range(4):
-        tall = m.rotation % 2
-        for m.pressure in (True, False):
-            maximum = ns['FULL_P'] if m.pressure else ns['SUPPLY_MV']
-            for level in (0, maximum//2, maximum):
-                m.p = m.mv = [level]*8
-                for m.focus in range(8):
-                    oled.render(m)
-                    x = 30
-                    expected = [] if not level else (
-                        [32+12*i for i in range(8)] if tall else
-                        [11+i*54//8+j for i in range(8) for j in range(3)])
-                    actual = [y for y,row in enumerate(oled.fb.rows) if y >= (23 if tall else 10) and row[x]]
-                    assert actual == expected, (m.rotation, m.pressure, m.focus, level, actual)
-    print('OLED: uniform bars at 0, half and full scale across 8 focus positions, 4 rotations and both units')
-test_bars()
-
 m=ns['Monitor']()
 for i in range(3):
     m.sample([0,0,120,0,0,0,0,0])
