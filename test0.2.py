@@ -1,9 +1,9 @@
-"""PerfuBand v0.2 · ESP32-S3 / MicroPython 1.25 · 台架程序
+"""PerfuBand v0.2.1 · ESP32-S3 / MicroPython 1.25 · 台架程序
 
 用 mpy-cross 编译为 perfuband.mpy，配合 main.py 开机运行，避免板上编译占用无线堆。
 3.3 V -- FSR402 Short -- ADC -- 6.8 kΩ -- GND。按口序从近端到远端编号。
 SW1 单击换通道，双击换单位，长按换图。SW2 单击换灯效，双击换来源，
-长按查看本机热点，单击 SW2 切换蓝牙，SW1 退出。双键同按顺时针旋转 90°。
+长按查看本机热点，单击 SW2 切换蓝牙，SW1 退出。双键短按旋转 90°，同按 3 秒重新识别。
 分钟均值独立保存在板载闪存。
 """
 import asyncio
@@ -34,6 +34,7 @@ QUERY_UUID = "fca20004-1b68-4c28-a6ae-4dd2eb9335a1"
 LIMIT_KPA = 20                   # 台架演示值，网页可调，无医学含义
 SAMPLE_MS, FRAME_MS = 25, 100
 DEBOUNCE_MS, DOUBLE_MS, HOLD_MS = 20, 300, 750
+RESCAN_MS = 3000
 AP_PASSWORD = ""                 # 留空每次随机生成。自设时用 8..13 位 ASCII，便于屏幕完整显示
 CHANNELS = len(ADC_PINS)
 CHANNEL_ID = tuple("%02d" % (i+1) for i in range(CHANNELS))
@@ -134,21 +135,36 @@ class Button:
 
 
 class Keys:
-    """组合键优先，释放顺序不影响结果。按住时只转一次。"""
+    """Wait for release or three seconds of overlap. Consume both keys until fully up."""
     def __init__(self):
         self.one, self.two = Button(SW1_PIN), Button(SW2_PIN)
-        self.rotating = False
+        self.chord = None
+        self.done = False
 
     def poll(self, now, monitor):
         a, b = self.one, self.two
         first, second = a.poll(now, monitor.info), b.poll(now, monitor.info)
-        if self.rotating or (a.down and b.down and not a.held and not b.held):
-            if not self.rotating:
-                monitor.rotation = (monitor.rotation + 1) % 4
-                log("KEY", "SW1+SW2 OLED", monitor.rotation * 90, "deg")
+        if self.chord is None and a.down and b.down and not a.held and not b.held:
+            self.chord = a.start if time.ticks_diff(a.start, b.start) >= 0 else b.start
+            self.done = False
+        if self.chord is not None:
             a.pending = b.pending = None
             a.held = b.held = True
-            self.rotating = bool(a.down or b.down or a.raw or b.raw)
+            # A raw release just before 3 s must not count the debounce interval.
+            if not self.done and ((a.raw and b.raw) or not (a.down and b.down)):
+                elapsed = time.ticks_diff(now, self.chord)
+                for key in (a, b):
+                    if not key.down:
+                        elapsed = min(elapsed, time.ticks_diff(key.edge, self.chord))
+                if elapsed >= RESCAN_MS:
+                    monitor.rescan(now)
+                    self.done = True
+                elif not (a.down and b.down):
+                    monitor.rotation = (monitor.rotation + 1) % 4
+                    log("KEY", "SW1+SW2 OLED", monitor.rotation * 90, "deg")
+                    self.done = True
+            if not (a.down or b.down or a.raw or b.raw):
+                self.chord = None
             return
         monitor.event(1, first)
         monitor.event(2, second)
@@ -164,6 +180,8 @@ class Monitor:
         self.rotation = 0
         self.wifi = None
         self.radio = self.archive = None
+        self.scan_id = 0
+        self.flash_at = None
         self.reset_channels()
 
     def reset_channels(self):
@@ -175,7 +193,25 @@ class Monitor:
         self.head = 0
         self.update_light()
 
+    def rescan(self, now):
+        self.info = 0
+        self.reset_channels()
+        self.scan_id += 1
+        self.flash_at = now
+        log("FSR", "rescan", self.scan_id, "press last pad")
+
+    def pixel_rgb(self, now):
+        # Dark gaps separate the two pulses even when the idle colour is blue.
+        if self.flash_at is not None:
+            phase = time.ticks_diff(now, self.flash_at) // 140
+            if phase < 5:
+                return BLUE if phase in (1, 3) else (0, 0, 0)
+            self.flash_at = None
+        return self.rgb
+
     def sample(self, values):
+        if self.flash_at is not None:
+            return
         # 从近端起连续接入，最远一次确认的测点决定有效长度，直至重新识别。
         previous = self.count
         for i in range(previous, CHANNELS):
@@ -259,7 +295,7 @@ class Monitor:
             raise ValueError
         for k, v in patch.items():
             if k == "rescan":
-                self.reset_channels()
+                self.rescan(time.ticks_ms())
             else:
                 setattr(self, k, v if k in ("focus", "limit") else bool(v))
         self.update_light()
@@ -267,7 +303,7 @@ class Monitor:
     def state(self):
         return dict(focus=self.focus, pressure=self.pressure, plot=self.plot,
                     compare=self.compare, overall=self.overall, limit=self.limit,
-                    count=self.count, mv=self.mv, p=self.p, pins=ADC_PINS,
+                    count=self.count, scan_id=self.scan_id, mv=self.mv, p=self.p, pins=ADC_PINS,
                     rgb=self.rgb, level=self.light_value, status=self.status)
 
 
@@ -349,7 +385,7 @@ class OLED:
             self.write(b"\x00" + cmd)
         if splash:
             self.data[256:640] = BRAND
-            self.fb.text("v 0.2", 80, 42, 1)
+            self.fb.text("v0.2.1", 76, 42, 1)
         self.show()
         time.sleep_ms(30)
         self.write(b"\x00\xaf")
@@ -935,7 +971,7 @@ def report(m, raw, oled, errors):
 
 
 async def run():
-    log("BOOT", "PerfuBand v0.2", "CH01..08 GPIO", ADC_PINS,
+    log("BOOT", "PerfuBand v0.2.1", "CH01..08 GPIO", ADC_PINS,
         "SW1=%d SW2=%d RGB=%d" % (SW1_PIN, SW2_PIN, RGB_PIN))
     monitor = Monitor()
     pixel = NeoPixel(Pin(RGB_PIN, Pin.OUT), 1)
@@ -990,8 +1026,9 @@ async def run():
                 raw = [read_mv(adc) for adc in adcs]
                 monitor.sample(raw)
                 sample_at = time.ticks_add(now, SAMPLE_MS)
-            if monitor.rgb != previous:
-                previous = monitor.rgb
+            rgb = monitor.pixel_rgb(now)
+            if rgb != previous:
+                previous = rgb
                 pixel[0] = previous
                 pixel.write()
             if time.ticks_diff(now, frame_at) >= 0:
@@ -1093,7 +1130,7 @@ header .wrap{height:56px}.brand{font-size:19px;gap:5px}.brand svg{width:27px}.pa
 .options{grid-template-columns:1fr;gap:12px}.legend{font-size:11px}.measure{gap:6px}#other{font-size:12px}.row{gap:7px}#led{font-size:12px}.channel{height:38px}}
 </style></head>
 <body><header><div class="wrap row">
-<div class="brand"><svg viewBox="0 0 38 32" width="32" height="28" fill="none" stroke="#0da994" stroke-width="3.7" stroke-linecap="round"><path d="M2 18c8 0 7-14 16-14 8 0 8 14 17 14M3 25c9 0 10-13 15-13 6 0 7 13 17 13"/></svg>PerfuBand <small>v0.2</small></div>
+<div class="brand"><svg viewBox="0 0 38 32" width="32" height="28" fill="none" stroke="#0da994" stroke-width="3.7" stroke-linecap="round"><path d="M2 18c8 0 7-14 16-14 8 0 8 14 17 14M3 25c9 0 10-13 15-13 6 0 7 13 17 13"/></svg>PerfuBand <small>v0.2.1</small></div>
 <span id="link" role="status">正在连接</span></div></header>
 <main class="wrap">
 <div class="row intro"><h1>实时监测</h1><span>FSR402　/　8 通道</span></div>
@@ -1120,7 +1157,7 @@ header .wrap{height:56px}.brand{font-size:19px;gap:5px}.brand svg{width:27px}.pa
 <div class="info muted"><span id="policy"></span> <span id="notice" role="status"></span></div>
 </section>
 <footer><details><summary>按键与读数说明</summary>
-<p>同时按下 SW1 和 SW2，屏幕顺时针旋转 90°。两键都松开后可再次旋转。SW1 单击切换焦点，双击切换单位，长按切换图形。SW2 单击切换灯效，双击切换来源，长按查看热点。在信息页单击 SW2 切换 Wi-Fi 和蓝牙，SW1 退出。重启恢复默认设置，保留分钟记录。</p>
+<p>双键短按松开，屏幕顺时针旋转 90°。松开所有测点，双键同按 3 秒重新识别。蓝灯闪两次后按压最远测点。两键都松开后才能再次操作。SW1 单击切换焦点，双击切换单位，长按切换图形。SW2 单击切换灯效，双击切换来源，长按查看热点。在信息页单击 SW2 切换 Wi-Fi 和蓝牙，SW1 退出。重启恢复默认设置，保留分钟记录。</p>
 <p>按压最远测点，01 至该测点持续有效。缩短传感带后请重新识别，再按压新的最远测点。N/A 不参与统计。</p>
 <p>压强根据典型曲线和整片有效面积估算，达到曲线上限后以 + 标记。比较阈值用于台架演示。网页仅在当前标签页保留最近 30 秒的数据。</p>
 </details></footer>
@@ -1222,8 +1259,8 @@ async function request(patch){
     const res=await fetch(patch?'/api/settings':'/api/state',opts);
     if(!res.ok)throw Error();
     const s=await res.json();if(token!==task)return;
+    if(state && state.scan_id!==s.scan_id)historyData=[];
     state=s;online=true;
-    if(patch&&patch.rescan)historyData=[];
     if(patch&&patch.limit)dirty=false;
     const t=performance.now();
     historyData.push({t,mv:s.mv,p:s.p});

@@ -1,8 +1,8 @@
-# PerfuBand Firmware v0.2
+# PerfuBand Firmware v0.2.1
 
-Original application firmware for the PerfuBand R4 eight-channel ESP32-S3 bench prototype. The three original device files are preserved byte for byte. This is a MicroPython application, not a complete flash image. Pressure values and thresholds are demonstration estimates. Do not use them for clinical decisions.
+Original application firmware for the PerfuBand R4 eight-channel ESP32-S3 bench prototype. Tap both keys together and release to rotate 90° clockwise. Hold both for 3 seconds to clear the active range and live graph without rotating or losing minute records. Release the pads first. After two blue flashes, press the last pad. This is a MicroPython application, not a complete flash image. Pressure values and thresholds are demonstration estimates. Do not use them for clinical decisions.
 
-本仓库提供 PerfuBand R4 八通道读出器的 v0.2 原始应用固件。板上需已有兼容的 MicroPython 1.25 运行环境。本仓库不包含整片闪存镜像、设备标识、个人测量数据或热点密码。估算压力和演示阈值不能作为诊疗依据。
+本仓库提供 PerfuBand R4 八通道读出器的 v0.2.1 应用固件。板上需已有兼容的 MicroPython 1.25 运行环境。本仓库不包含整片闪存镜像、设备标识、个人测量数据或热点密码。估算压力和演示阈值不能作为诊疗依据。
 
 ## Files / 文件
 
@@ -41,6 +41,8 @@ mpremote connect $port resume reset
 ```
 
 Press the last connected pad for about half a second. On a full strip, press 08 and check for 8/8. Press each pad separately to check its response. The active range is inferred, so a broken intermediate wire may still read zero.
+
+双键短按松开后顺时针旋转 90°。先松开测点，双键同按 3 秒可清除识别范围和实时曲线。蓝灯闪两次后，按压最远测点。屏幕方向、当前设置和分钟记录保留。
 
 完整传感条按住 08 约半秒，确认 8/8，再逐路检查。蓝牙连接请使用 [PerfuBand 实时监测](https://cyx728.github.io/PerfuBand/monitor.html)。长按 SW2 查看热点，单击 SW2 切换蓝牙信息页，单击 SW1 退出。请在受控环境测试，当前 BLE 服务不要求配对，附近客户端可以读取数据和提交时间锚点。
 

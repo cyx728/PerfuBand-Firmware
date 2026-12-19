@@ -20,7 +20,7 @@ for item in tree.body:
     if isinstance(item, ast.Assign) and item.lineno < 54:
         nodes.append(item)
     if isinstance(item, (ast.ClassDef,ast.FunctionDef)) and item.name in {
-            'sensor_ohms','pressure10','read_mv','Monitor','Radio','MinuteLog'}:
+            'sensor_ohms','pressure10','read_mv','Button','Keys','Monitor','Radio','MinuteLog'}:
         nodes.append(item)
 ns = dict(array=array, binascii=binascii, struct=struct, log=lambda *args: None)
 exec(compile(ast.Module(body=nodes, type_ignores=[]),'test0.2.py','exec'),ns)
@@ -35,6 +35,79 @@ pressure=ns['pressure10']
 assert pressure(None) is None and pressure(119)==pressure(120)==0
 assert pressure(1650)==219 and pressure(3300)==1548
 print('ADC and pressure10:',[(v,pressure(v)) for v in (0,120,206,207,1000,1650,2700,3300)])
+from types import SimpleNamespace
+class Pin:
+    IN = PULL_DOWN = 0
+    def __init__(self, *args):
+        pass
+ns.update(Pin=Pin, time=SimpleNamespace(ticks_ms=lambda: 0, ticks_diff=lambda a,b:a-b))
+def test_buttons(p):
+    class Input:
+        v = 0
+        def value(self):
+            return self.v
+    m = p.Monitor()
+    k = p.Keys()
+    a = k.one.pin = Input()
+    b = k.two.pin = Input()
+    def event(t, x, y):
+        a.v, b.v = x, y
+        k.poll(t, m)
+        k.poll(t + 25, m)
+    for mode in (0, 1, 2):
+        m.info = mode
+        for i in range(4):
+            t = mode*20000 + i*4000
+            event(t, i%2, 1-i%2)
+            event(t+55, 1, 1)
+            event(t+900, 1, 1)
+            assert m.rotation == i
+            event(t+3054, 1-i%2, i%2)
+            event(t+3250, 0, 0)
+            event(t+3700, 0, 0)
+            assert (m.info, m.focus, m.plot, m.compare, m.rotation, m.scan_id) == (mode, 0, False, False, (i+1)%4, 0)
+    m.info = 0
+    event(61000,1,0); event(61050,0,0); event(61500,0,0)
+    assert m.focus == 1
+    event(62000,0,1); event(62050,0,0); event(62100,0,1); event(62160,0,0)
+    assert m.overall
+    event(63000,0,1); event(63800,0,1); event(63900,0,0)
+    assert m.info == 1
+    event(64000,0,1); event(64100,0,0)
+    assert m.info == 2
+    m.rotation, m.limit, m.compare = 2, 31, True
+    marker = object()
+    m.archive = m.radio = marker
+    for mode in (2, 1, 0):
+        m.info = mode
+        for j in range(3):
+            m.sample([900]*8)
+        m.push_history()
+        assert m.count == 8
+        t = 70000 + (2-mode)*10000
+        event(t-150,1,0)
+        event(t,1,1)
+        event(t+2974,1,1)
+        assert m.count == 8 and m.info == mode and m.rotation == 2
+        event(t+3000,1,1)
+        assert not m.count and not m.info and not m.head and m.scan_id == 3-mode
+        assert m.history[0][0] == 65535 and m.mv == [None]*8
+        assert m.archive is marker and m.radio is marker
+        assert m.rotation == 2 and m.limit == 31 and m.compare and m.overall
+        assert [m.pixel_rgb(t+3000+j*140)[2] for j in range(6)] == [0,32,0,32,0,32]
+        for j in range(3):
+            m.sample([0,0,0,300,0,0,0,0])
+        event(t+6600,1,1)
+        event(t+7000,1,0)
+        event(t+7200,0,0)
+        event(t+7700,0,0)
+        assert m.count == 4 and m.scan_id == 3-mode and m.rotation == 2 and not m.info
+    event(100000,1,1)
+    event(103000,0,0)
+    assert m.scan_id == 4 and m.rotation == 2
+    print('PASS: short through 2999 ms, hold at 3000 ms, no repeat, LED x2, redetect 04, info and single keys')
+
+test_buttons(SimpleNamespace(**ns))
 m=ns['Monitor']()
 for i in range(3):
     m.sample([0,0,120,0,0,0,0,0])
