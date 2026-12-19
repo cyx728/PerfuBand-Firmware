@@ -4,6 +4,10 @@ Original application firmware for the PerfuBand R4 eight-channel ESP32-S3 bench 
 
 本仓库提供 PerfuBand R4 八通道读出器的 v0.2 应用固件。板上需已有兼容的 MicroPython 1.25 运行环境。本仓库不包含整片闪存镜像、设备标识、个人测量数据或热点密码。估算压力和演示阈值不能作为诊疗依据。
 
+All eight bars have the same thickness in each orientation. The inverted number indicates the selected pad.
+
+同一屏幕方向下，八路条形图等粗。反白编号表示当前焦点通道。
+
 ## Files / 文件
 
 | File | Role |

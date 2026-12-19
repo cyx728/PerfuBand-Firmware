@@ -617,7 +617,7 @@ class OLED:
                 continue
             w = min(82, (82 * v + maximum//2) // maximum)
             if w:
-                fb.fill_rect(13, y + (0 if mark else 1), w, 5 if mark else 3, 1)
+                fb.fill_rect(13, y + 1, w, 3, 1)
             fb.vline(13, y + 1, 3, 1)
             fb.vline(95, y + 1, 3, 1)
 
