@@ -1,4 +1,4 @@
-"""PerfuBand v0.2.1 · ESP32-S3 / MicroPython 1.25 · 台架程序
+"""PerfuBand v0.2 · ESP32-S3 / MicroPython 1.25 · 台架程序
 
 用 mpy-cross 编译为 perfuband.mpy，配合 main.py 开机运行，避免板上编译占用无线堆。
 3.3 V -- FSR402 Short -- ADC -- 6.8 kΩ -- GND。按口序从近端到远端编号。
@@ -385,7 +385,7 @@ class OLED:
             self.write(b"\x00" + cmd)
         if splash:
             self.data[256:640] = BRAND
-            self.fb.text("v0.2.1", 76, 42, 1)
+            self.fb.text("v 0.2", 80, 42, 1)
         self.show()
         time.sleep_ms(30)
         self.write(b"\x00\xaf")
@@ -971,7 +971,7 @@ def report(m, raw, oled, errors):
 
 
 async def run():
-    log("BOOT", "PerfuBand v0.2.1", "CH01..08 GPIO", ADC_PINS,
+    log("BOOT", "PerfuBand v0.2", "CH01..08 GPIO", ADC_PINS,
         "SW1=%d SW2=%d RGB=%d" % (SW1_PIN, SW2_PIN, RGB_PIN))
     monitor = Monitor()
     pixel = NeoPixel(Pin(RGB_PIN, Pin.OUT), 1)
@@ -1130,7 +1130,7 @@ header .wrap{height:56px}.brand{font-size:19px;gap:5px}.brand svg{width:27px}.pa
 .options{grid-template-columns:1fr;gap:12px}.legend{font-size:11px}.measure{gap:6px}#other{font-size:12px}.row{gap:7px}#led{font-size:12px}.channel{height:38px}}
 </style></head>
 <body><header><div class="wrap row">
-<div class="brand"><svg viewBox="0 0 38 32" width="32" height="28" fill="none" stroke="#0da994" stroke-width="3.7" stroke-linecap="round"><path d="M2 18c8 0 7-14 16-14 8 0 8 14 17 14M3 25c9 0 10-13 15-13 6 0 7 13 17 13"/></svg>PerfuBand <small>v0.2.1</small></div>
+<div class="brand"><svg viewBox="0 0 38 32" width="32" height="28" fill="none" stroke="#0da994" stroke-width="3.7" stroke-linecap="round"><path d="M2 18c8 0 7-14 16-14 8 0 8 14 17 14M3 25c9 0 10-13 15-13 6 0 7 13 17 13"/></svg>PerfuBand <small>v0.2</small></div>
 <span id="link" role="status">正在连接</span></div></header>
 <main class="wrap">
 <div class="row intro"><h1>实时监测</h1><span>FSR402　/　8 通道</span></div>

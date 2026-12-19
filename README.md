@@ -1,8 +1,8 @@
-# PerfuBand Firmware v0.2.1
+# PerfuBand Firmware v0.2
 
 Original application firmware for the PerfuBand R4 eight-channel ESP32-S3 bench prototype. Tap both keys together and release to rotate 90° clockwise. Hold both for 3 seconds to clear the active range and live graph without rotating or losing minute records. Release the pads first. After two blue flashes, press the last pad. This is a MicroPython application, not a complete flash image. Pressure values and thresholds are demonstration estimates. Do not use them for clinical decisions.
 
-本仓库提供 PerfuBand R4 八通道读出器的 v0.2.1 应用固件。板上需已有兼容的 MicroPython 1.25 运行环境。本仓库不包含整片闪存镜像、设备标识、个人测量数据或热点密码。估算压力和演示阈值不能作为诊疗依据。
+本仓库提供 PerfuBand R4 八通道读出器的 v0.2 应用固件。板上需已有兼容的 MicroPython 1.25 运行环境。本仓库不包含整片闪存镜像、设备标识、个人测量数据或热点密码。估算压力和演示阈值不能作为诊疗依据。
 
 ## Files / 文件
 
